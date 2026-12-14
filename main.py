@@ -1,8 +1,5 @@
-import os
-from groq import Groq
 from datetime import datetime
 
-client = Groq()
 messages = []
 backup = None
 
@@ -57,11 +54,14 @@ def show_history():
 
 def prune(indices_to_remove):
     global messages, backup
+    indices_to_remove = set(indices_to_remove)
+    if not indices_to_remove:
+        return
     for i in indices_to_remove:
         if i < 0 or i >= len(messages):
             print(f"Index {i} doesn't exist. No changes made.")
             return
-    backup = messages.copy()
+    backup = (messages.copy(), len(messages) - len(indices_to_remove))
     for i in sorted(indices_to_remove, reverse=True):
         del messages[i]
     print(f"Removed {len(indices_to_remove)} message(s). Type /undo to reverse.")
@@ -71,46 +71,57 @@ def undo():
     if backup is None:
         print("Nothing to undo.")
         return
-    messages = backup
+    original, kept = backup
+    messages = original + messages[kept:]
     backup = None
     print("Undo successful. Last prune has been reversed.")
 
-print("Chat started.")
-print("Commands: /history | /prune 0 1 2 | /undo | quit")
 
-while True:
-    user_input = input("\nYou: ")
+def main():
+    from groq import Groq
 
-    if user_input.lower() == "quit":
-        break
+    client = Groq()
+    print("Chat started.")
+    print("Commands: /history | /prune 0 1 2 | /undo | quit")
 
-    if user_input.startswith("/"):
-        if user_input.strip() == "/history":
-            show_history()
-        elif user_input.strip() == "/undo":
-            undo()
-        elif user_input.startswith("/prune"):
-            parts = user_input.split()
-            if len(parts) < 2:
-                print("Usage: /prune 0 1 2  (specify at least one index)")
+    while True:
+        user_input = input("\nYou: ")
+
+        if user_input.lower() == "quit":
+            break
+
+        if user_input.startswith("/"):
+            if user_input.strip() == "/history":
+                show_history()
+            elif user_input.strip() == "/undo":
+                undo()
+            elif user_input.split()[0] == "/prune":
+                parts = user_input.split()
+                if len(parts) < 2:
+                    print("Usage: /prune 0 1 2  (specify at least one index)")
+                else:
+                    try:
+                        indices = [int(p) for p in parts[1:]]
+                        prune(indices)
+                    except ValueError:
+                        print("Invalid input. Use numbers only: /prune 0 1 2")
             else:
-                try:
-                    indices = [int(p) for p in parts[1:]]
-                    prune(indices)
-                except ValueError:
-                    print("Invalid input. Use numbers only: /prune 0 1 2")
-        else:
-            print("Unknown command. Available: /history, /prune, /undo")
-        continue
+                print("Unknown command. Available: /history, /prune, /undo")
+            continue
 
-    messages.append({"role": "user", "content": user_input, "time": get_time()})
-    api_messages = build_api_messages()
+        messages.append({"role": "user", "content": user_input, "time": get_time()})
+        api_messages = build_api_messages()
 
-    response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        messages=api_messages
-    )
+        response = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=api_messages
+        )
 
-    assistant_message = response.choices[0].message.content
-    messages.append({"role": "assistant", "content": assistant_message, "time": get_time()})
-    print(f"\nAssistant: {assistant_message}")
+        assistant_message = response.choices[0].message.content
+        messages.append({"role": "assistant", "content": assistant_message, "time": get_time()})
+        print(f"\nAssistant: {assistant_message}")
+
+
+
+if __name__ == "__main__":
+    main()
